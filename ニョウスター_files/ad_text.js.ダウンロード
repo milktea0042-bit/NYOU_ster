@@ -1,0 +1,130 @@
+(function () {
+  var NOTE_TEXT = "※リンクはアフィリエイト広告を含みます";
+  var NOTE_CLASS = "js-affiliate-disclosure-note";
+
+  function hasClass(el, className) {
+    if (!el || !el.className) return false;
+    var cn = (typeof el.className === "string") ? el.className : (el.className.baseVal || "");
+    return (" " + cn + " ").indexOf(" " + className + " ") !== -1;
+  }
+
+  function buildNoteElement() {
+    var el = document.createElement("div");
+    el.className = NOTE_CLASS;
+    el.appendChild(document.createTextNode(NOTE_TEXT));
+
+    // 右寄せ＆枠内末尾向け
+    el.style.fontSize = "12px";
+    el.style.lineHeight = "1.4";
+    el.style.margin = "8px";
+    el.style.color = "#666";
+    el.style.textAlign = "right";
+
+    return el;
+  }
+
+  // 「このコンテナ直下」に既に注記があれば追加しない
+  function hasDirectChildNote(container) {
+    if (!container) return false;
+    var kids = container.childNodes;
+    for (var i = 0; i < kids.length; i++) {
+      var n = kids[i];
+      if (n && n.nodeType === 1 && hasClass(n, NOTE_CLASS)) return true;
+    }
+    return false;
+  }
+
+  // 末尾に入れる（枠内）
+  function insertNoteAtEnd(container) {
+    if (!container || container.nodeType !== 1) return;
+    if (hasDirectChildNote(container)) return;
+
+    var note = buildNoteElement();
+    container.appendChild(note);
+  }
+
+  // 楽天：一番外側の「枠っぽいコンテナ」を探してそこへ入れる
+  // - 例のHTMLだと style に border が入ってる div が最適
+  function findRakutenRootContainer(aTag) {
+    if (!aTag) return null;
+
+    // 1) borderを持つDIVを優先（例の埋め込みがこれ）
+    var el = aTag;
+    while (el && el !== document.body) {
+      if (el.nodeType === 1 && el.tagName === "DIV") {
+        var styleAttr = el.getAttribute("style") || "";
+        // "border:" とか "border-" が入ってたら候補
+        if (styleAttr.indexOf("border") !== -1) return el;
+      }
+      el = el.parentNode;
+    }
+
+    // 2) 無ければ table を起点に、入れ子の最外tableを探す
+    var t = aTag;
+    while (t && t !== document.body && t.tagName !== "TABLE") t = t.parentNode;
+    if (!t || t === document.body) return null;
+
+    var outer = t;
+    while (outer && outer.parentNode && outer.parentNode.tagName === "TABLE") {
+      outer = outer.parentNode;
+    }
+
+    // tableを直接触ると枠外に見えることがあるので、可能なら親td/親divへ
+    var p = outer.parentNode;
+    while (p && p !== document.body) {
+      if (p.tagName === "TD" || p.tagName === "DIV") return p;
+      p = p.parentNode;
+    }
+    return outer;
+  }
+
+  function scan(root) {
+    var scope = (root && root.nodeType === 1) ? root : document;
+
+    // ① Amazon埋め込み（amazonjs）
+    var amazonjs = scope.getElementsByClassName("amazonjs_image");
+    for (var i = 0; i < amazonjs.length; i++) {
+      insertNoteAtEnd(amazonjs[i]);
+    }
+
+    // ② Rinker（yyi-rinker）
+    var rinker = scope.getElementsByClassName("yyi-rinker-contents");
+    for (var j = 0; j < rinker.length; j++) {
+      insertNoteAtEnd(rinker[j]);
+    }
+
+    // ③ 楽天：hb.afl.rakuten のリンクを起点に「最外の枠」にだけ挿入
+    // （入れ子tableでも、rootを特定して1回にする）
+    if (scope.querySelectorAll) {
+      var rakutenLinks = scope.querySelectorAll('a[href*="hb.afl.rakuten.co.jp"]');
+      for (var k = 0; k < rakutenLinks.length; k++) {
+        var rootBox = findRakutenRootContainer(rakutenLinks[k]);
+        if (rootBox) insertNoteAtEnd(rootBox);
+      }
+    }
+  }
+
+  function boot() {
+    scan(document);
+
+    if (window.MutationObserver && document.body) {
+      var mo = new MutationObserver(function (mutations) {
+        for (var i = 0; i < mutations.length; i++) {
+          var m = mutations[i];
+          var nodes = m.addedNodes || [];
+          for (var j = 0; j < nodes.length; j++) {
+            var node = nodes[j];
+            if (node && node.nodeType === 1) scan(node);
+          }
+        }
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();
